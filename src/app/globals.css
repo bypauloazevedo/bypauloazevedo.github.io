@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-obsidian: #08090b;
+  --color-carbon: #101216;
+  --color-graphite: #181b22;
+  --color-copper: var(--accent);
+  --color-copper-bright: var(--accent-bright);
+  --color-copper-fg: var(--accent-fg);
+  --color-aluminum: #eceef2;
+  --color-ash: #9aa1ae;
+
+  --font-display: var(--font-display-face), system-ui, sans-serif;
+  --font-sans: var(--font-body-face), system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-page: #08090b;
+  --bg-surface: #101216;
+  --text-primary: #eceef2;
+  --text-muted: #9aa1ae;
+  --accent: #6f5bff;
+  --accent-bright: #8a79ff;
+  --accent-fg: #ffffff;
+  --accent-rgb: 111, 91, 255;
+
+  /* Strict 3-step body scale below the hero */
+  --type-heading: clamp(2rem, 3.8vw, 3.25rem);
+  --type-body: 1rem;
+  --type-sm: 0.875rem;
+}
+
+html {
+  background-color: var(--bg-page);
+  scroll-behavior: auto;
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-size: var(--type-body);
+  line-height: 1.6;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.section-heading {
+  font-family: var(--font-display);
+  font-size: var(--type-heading);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.type-body {
+  font-size: var(--type-body);
+  line-height: 1.6;
+}
+
+.type-sm {
+  font-size: var(--type-sm);
+  line-height: 1.5;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-3d {
+  perspective: 1200px;
+}
+
+.stage-3d-inner {
+  transform-style: preserve-3d;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #08090b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #242833;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
