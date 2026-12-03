@@ -34,6 +34,44 @@
 html {
   background-color: var(--bg-page);
   scroll-behavior: auto;
+  scrollbar-gutter: stable;
+}
+
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+dialog::backdrop {
+  background: rgb(4 6 10 / 80%);
+}
+
+:focus-visible {
+  outline: 2px solid #eceef2;
+  outline-offset: 3px;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  left: 1rem;
+  top: 1rem;
+  background: var(--bg-surface);
+  padding: 0.75rem 1rem;
+  transform: translateY(-180%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.ambient-static {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse at 55% 35%, rgba(var(--accent-rgb), 0.11), transparent 72%),
+    radial-gradient(circle, rgb(236 238 242 / 12%) 1px, transparent 1.3px);
+  background-size: auto, 38px 38px;
 }
 
 body {

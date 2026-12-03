@@ -1,14 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Modal } from "@/components/Modal";
+import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useSpring } from "framer-motion";
 import {
-  AnimatePresence,
-  motion,
-  useMotionValue,
-  useSpring,
-} from "framer-motion";
-import {
+  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   Check,
@@ -25,8 +21,20 @@ import {
 
 interface CinemaProjectsSectionProps {
   lang: Lang;
+  selectionRequest: { index: number; revision: number };
   selectedProject: ProjectCase | null;
   onSelectProject: (project: ProjectCase | null) => void;
+}
+
+interface GalleryGesture {
+  pointerId: number;
+  x: number;
+  y: number;
+  startPosition: number;
+  dragOrigin: number;
+  dragging: boolean;
+  holdTimer?: number;
+  frame?: number;
 }
 
 const TOTAL = PROJECTS.length;
@@ -34,7 +42,6 @@ const TOTAL = PROJECTS.length;
 // 12 virtual slots (2 cycles of 6) so the concave curved wall fills wide monitors edge-to-edge
 const SLOTS = Array.from({ length: TOTAL * 2 }, (_, slotIndex) => ({
   slotIndex,
-  projectIndex: slotIndex % TOTAL,
   project: PROJECTS[slotIndex % TOTAL],
 }));
 const SLOT_COUNT = SLOTS.length;
@@ -52,257 +59,219 @@ function shortestSignedDelta(slotIdx: number, centerPos: number, count: number) 
 
 export function CinemaProjectsSection({
   lang,
+  selectionRequest,
   selectedProject,
   onSelectProject,
 }: CinemaProjectsSectionProps) {
-  const [mounted, setMounted] = useState(false);
-  const [targetPos, setTargetPos] = useState(0);
-  const [displayPos, setDisplayPos] = useState(0);
-  const [isHolding, setIsHolding] = useState(false);
+  const [position, setPosition] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
-  const [hoverCard, setHoverCard] = useState<"none" | "center" | "side">("none");
+  const [isHolding, setIsHolding] = useState(false);
+  const [cursorMode, setCursorMode] = useState<"center" | "side" | null>(null);
+  const [depth, setDepth] = useState(0);
+  const gesture = useRef<GalleryGesture | null>(null);
+  const targetPosition = useRef(0);
+  const skipClick = useRef(false);
+  const lastTap = useRef<{ id: string; time: number } | null>(null);
+  const reduceMotion = useReducedMotion();
+  const visualPosition = useSpring(0, { stiffness: 300, damping: 32, mass: 0.85 });
+  const pressDepth = useSpring(0, { stiffness: 240, damping: 28 });
+  const cursorX = useSpring(0, { stiffness: 360, damping: 32, mass: 0.35 });
+  const cursorY = useSpring(0, { stiffness: 360, damping: 32, mass: 0.35 });
+  useMotionValueEvent(visualPosition, "change", setPosition);
+  useMotionValueEvent(pressDepth, "change", setDepth);
 
-  const targetPosRef = useRef(0);
-  const displayPosRef = useRef(0);
-  const lastTapRef = useRef<{ time: number; projectId: string }>({
-    time: 0,
-    projectId: "",
-  });
-  const dragRef = useRef({
-    active: false,
-    startX: 0,
-    startPos: 0,
-    moved: false,
-    downAt: 0,
-    spinDir: 1,
-    holdingSpin: false,
-    pressedSlot: null as { slotIndex: number; project: ProjectCase } | null,
-  });
-
-  // Floating custom cursor inside the carousel stage
-  const rawCursorX = useMotionValue(0);
-  const rawCursorY = useMotionValue(0);
-  const cursorX = useSpring(rawCursorX, { stiffness: 360, damping: 32, mass: 0.35 });
-  const cursorY = useSpring(rawCursorY, { stiffness: 360, damping: 32, mass: 0.35 });
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    targetPosRef.current = targetPos;
-  }, [targetPos]);
-
-  // Lock body scroll & ensure ESC ALWAYS exits fullscreen cleanly
-  useEffect(() => {
-    if (!fullscreen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setFullscreen(false);
-      } else if (e.key === "ArrowRight") {
-        const next = Math.round(targetPosRef.current) + 1;
-        targetPosRef.current = next;
-        setTargetPos(next);
-      } else if (e.key === "ArrowLeft") {
-        const next = Math.round(targetPosRef.current) - 1;
-        targetPosRef.current = next;
-        setTargetPos(next);
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, [fullscreen]);
-
-  // 60fps smooth spring interpolation + press-and-hold continuous spin
-  useEffect(() => {
-    let rafId = 0;
-    let lastTime = performance.now();
-
-    const loop = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-
-      if (dragRef.current.active && !dragRef.current.moved) {
-        const heldMs = now - dragRef.current.downAt;
-        if (heldMs > 240) {
-          setIsHolding(true);
-        }
-        if (heldMs > 400) {
-          dragRef.current.holdingSpin = true;
-          targetPosRef.current += dragRef.current.spinDir * dt * 1.25;
-          setTargetPos(targetPosRef.current);
-        }
-      }
-
-      const diff = targetPosRef.current - displayPosRef.current;
-      if (Math.abs(diff) > 0.0004) {
-        displayPosRef.current += diff * Math.min(1, dt * 11);
-        setDisplayPos(displayPosRef.current);
-      }
-
-      rafId = requestAnimationFrame(loop);
-    };
-
-    rafId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
-
-  const activeSlot = wrapMod(Math.round(displayPos), SLOT_COUNT);
+  const activeSlot = wrapMod(Math.round(position), SLOT_COUNT);
   const activeProjectIdx = activeSlot % TOTAL;
   const activeProject = PROJECTS[activeProjectIdx];
 
-  const spinToSlot = (slotIdx: number) => {
-    const current = targetPosRef.current;
-    const delta = shortestSignedDelta(slotIdx, current, SLOT_COUNT);
-    const next = Math.round(current + delta);
-    targetPosRef.current = next;
-    setTargetPos(next);
-  };
+  const moveTo = useCallback((next: number) => {
+    targetPosition.current = next;
+    if (reduceMotion) visualPosition.jump(Math.round(next));
+    else visualPosition.set(next);
+  }, [reduceMotion, visualPosition]);
 
-  const spinToProject = (projectIdx: number) => {
-    const current = targetPosRef.current;
-    const d1 = shortestSignedDelta(projectIdx, current, SLOT_COUNT);
-    const d2 = shortestSignedDelta(projectIdx + TOTAL, current, SLOT_COUNT);
-    const delta = Math.abs(d1) <= Math.abs(d2) ? d1 : d2;
-    const next = Math.round(current + delta);
-    targetPosRef.current = next;
-    setTargetPos(next);
-  };
+  const spinToProject = useCallback((index: number) => {
+    const target = targetPosition.current;
+    moveTo(Math.round(target + shortestSignedDelta(index, target, TOTAL)));
+  }, [moveTo]);
 
-  const openProjectCase = (project: ProjectCase) => {
-    dragRef.current.active = false;
-    dragRef.current.moved = false;
-    dragRef.current.holdingSpin = false;
-    dragRef.current.pressedSlot = null;
-    setIsHolding(false);
-    lastTapRef.current = { time: 0, projectId: "" };
-    if (fullscreen) setFullscreen(false);
-    onSelectProject(project);
-  };
-
-  // Safety global pointerup so drag never gets stuck if cursor leaves stage while dragging
   useEffect(() => {
-    const onGlobalPointerUp = () => {
-      if (!dragRef.current.active) return;
-      const wasDrag = dragRef.current.moved || dragRef.current.holdingSpin;
-      dragRef.current.active = false;
-      dragRef.current.pressedSlot = null;
+    spinToProject(selectionRequest.index);
+  }, [selectionRequest.index, selectionRequest.revision, spinToProject]);
+
+  useEffect(() => {
+    pressDepth.set(isHolding && !reduceMotion ? 1 : 0);
+  }, [isHolding, reduceMotion, pressDepth]);
+
+  function clearGesture() {
+    const current = gesture.current;
+    window.clearTimeout(current?.holdTimer);
+    if (current?.frame !== undefined) cancelAnimationFrame(current.frame);
+    gesture.current = null;
+  }
+
+  useEffect(() => {
+    function cancelPointer() {
+      lastTap.current = null;
+      setCursorMode(null);
+      if (!gesture.current) return;
+      clearGesture();
+      skipClick.current = true;
       setIsHolding(false);
-      if (wasDrag) {
-        const snapped = Math.round(targetPosRef.current);
-        targetPosRef.current = snapped;
-        setTargetPos(snapped);
-      }
+      moveTo(Math.round(targetPosition.current));
+    }
+    window.addEventListener("blur", cancelPointer);
+    return () => {
+      cancelPointer();
+      window.removeEventListener("blur", cancelPointer);
     };
-    window.addEventListener("pointerup", onGlobalPointerUp);
-    return () => window.removeEventListener("pointerup", onGlobalPointerUp);
-  }, []);
+  }, [fullscreen, selectedProject, moveTo]);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 && e.pointerType === "mouse") return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / rect.width;
+  function step(direction: number) {
+    lastTap.current = null;
+    moveTo(Math.round(targetPosition.current) + direction);
+  }
 
-    // Keep clicks/double-clicks 100% steady: only enter hold/drag after 18px movement or 240ms press
-    dragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startPos: targetPosRef.current,
-      moved: false,
-      downAt: performance.now(),
-      spinDir: relX < 0.4 ? -1 : 1,
-      holdingSpin: false,
-      pressedSlot: dragRef.current.pressedSlot,
+  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0 || gesture.current) return;
+    const button = (event.target as Element).closest("button");
+    if (button && !button.hasAttribute("data-project-card")) return;
+    skipClick.current = false;
+    const wall = event.currentTarget;
+    const bounds = wall.getBoundingClientRect();
+    const direction = event.clientX < bounds.left + bounds.width * 0.4 ? -1 : 1;
+    const spinStart = performance.now() + 400;
+    const current: GalleryGesture = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      startPosition: targetPosition.current,
+      dragOrigin: targetPosition.current,
+      dragging: false,
     };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    rawCursorX.set(e.clientX - rect.left);
-    rawCursorY.set(e.clientY - rect.top);
-
-    if (!dragRef.current.active) return;
-
-    const dx = e.clientX - dragRef.current.startX;
-    if (Math.abs(dx) > 18) {
-      dragRef.current.moved = true;
-      dragRef.current.holdingSpin = false;
+    gesture.current = current;
+    current.holdTimer = window.setTimeout(() => {
+      skipClick.current = true;
+      lastTap.current = null;
       setIsHolding(true);
-      const sensitivity = fullscreen ? 290 : 250;
-      const nextPos = dragRef.current.startPos - dx / sensitivity;
-      targetPosRef.current = nextPos;
-      setTargetPos(nextPos);
+      wall.setPointerCapture(current.pointerId);
+      function spin(now: number) {
+        if (now >= spinStart) {
+          moveTo(current.startPosition + direction * ((now - spinStart) / 1000) * 1.25);
+        }
+        current.frame = requestAnimationFrame(spin);
+      }
+      current.frame = requestAnimationFrame(spin);
+    }, 240);
+  }
+
+  function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    const wall = event.currentTarget;
+    const bounds = wall.getBoundingClientRect();
+    if (event.pointerType === "mouse" && !reduceMotion) {
+      const button = (event.target as Element).closest("button");
+      setCursorMode(button ? (button.hasAttribute("data-project-card") ? "center" : null) : "side");
+      const x = Math.max(110, Math.min(bounds.width - 110, event.clientX - bounds.left));
+      const y = Math.max(18, Math.min(bounds.height - 18, event.clientY - bounds.top));
+      if (cursorMode === null) {
+        cursorX.jump(x);
+        cursorY.jump(y);
+      } else {
+        cursorX.set(x);
+        cursorY.set(y);
+      }
     }
-  };
+    const current = gesture.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    const dx = event.clientX - current.x;
+    const dy = event.clientY - current.y;
+    if (!current.dragging) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        finishGesture(event, true);
+        return;
+      }
+      window.clearTimeout(current.holdTimer);
+      if (current.frame !== undefined) cancelAnimationFrame(current.frame);
+      current.dragOrigin = targetPosition.current;
+      current.dragging = true;
+      skipClick.current = true;
+      lastTap.current = null;
+      setIsHolding(true);
+      wall.setPointerCapture(event.pointerId);
+    }
+    const cardWidth = Math.min(fullscreen ? 290 : 250, bounds.width * 0.65);
+    moveTo(current.dragOrigin - dx / cardWidth);
+  }
 
-  const handlePointerUp = () => {
-    if (!dragRef.current.active) return;
-    const wasSpinningOrDragged =
-      dragRef.current.moved || dragRef.current.holdingSpin;
-    const pressed = dragRef.current.pressedSlot;
-
-    dragRef.current.active = false;
-    dragRef.current.pressedSlot = null;
+  function finishGesture(event: React.PointerEvent<HTMLDivElement>, cancelled = false) {
+    const current = gesture.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    clearGesture();
     setIsHolding(false);
-
-    if (wasSpinningOrDragged) {
-      const snapped = Math.round(targetPosRef.current);
-      targetPosRef.current = snapped;
-      setTargetPos(snapped);
-      lastTapRef.current = { time: 0, projectId: "" };
-      return;
+    if (cancelled) {
+      skipClick.current = true;
+      lastTap.current = null;
+      moveTo(Math.round(current.startPosition));
+    } else if (skipClick.current) {
+      moveTo(Math.round(targetPosition.current));
     }
+  }
 
-    if (!pressed) return;
-
-    // Reliable 600ms cross-device double-click / double-tap detection by projectId
+  function activateCard(event: React.MouseEvent<HTMLElement>, slotIndex: number) {
+    if (event.detail !== 0 && skipClick.current) return;
+    const project = PROJECTS[slotIndex % TOTAL];
     const now = performance.now();
-    const isDoubleTap =
-      lastTapRef.current.projectId === pressed.project.id &&
-      now - lastTapRef.current.time < 600;
-
-    if (isDoubleTap) {
-      openProjectCase(pressed.project);
-      return;
+    const repeated = lastTap.current?.id === project.id && now - lastTap.current.time < 600;
+    if (event.detail === 0 || repeated) {
+      lastTap.current = null;
+      const opener = event.currentTarget.closest("[data-gallery-wall]")?.querySelector<HTMLButtonElement>("[data-project-card]");
+      opener?.focus({ preventScroll: true });
+      onSelectProject(project);
+    } else {
+      lastTap.current = { id: project.id, time: now };
+      if (slotIndex !== activeSlot) spinToProject(slotIndex % TOTAL);
     }
+  }
 
-    lastTapRef.current = { time: now, projectId: pressed.project.id };
-
-    // Single click on a side card spins it smoothly to the center
-    if (pressed.slotIndex !== activeSlot) {
-      spinToSlot(pressed.slotIndex);
-    }
-  };
+  function gestureHint() {
+    return (
+      <span className="block text-center text-[11px] leading-tight text-ash">
+        {lang === "pt" ? "Segure para girar ou arraste" : "Hold to spin or drag"} ·{" "}
+        <span className="pointer-coarse:hidden">{lang === "pt" ? "Duplo clique para abrir" : "Double-click to open"}</span>
+        <span className="hidden pointer-coarse:inline">{lang === "pt" ? "Toque duas vezes para abrir" : "Double-tap to open"}</span>
+      </span>
+    );
+  }
 
   const renderCurvedWall = (expanded: boolean) => {
-    // Large, dense, cinema-proportioned cards filling the curved wall edge-to-edge like diegogomes.nl
-    const cardW = expanded ? 286 : 252;
-    const cardH = expanded ? 430 : 395;
     const cardSpacing = expanded ? 292 : 258;
     const maxVisibleD = expanded ? 4.3 : 3.2;
+    const showCursor = cursorMode !== null && expanded === fullscreen && !selectedProject && !reduceMotion;
 
     return (
       <div
+        data-gallery-wall
+        onContextMenu={event => {
+          if (gesture.current) event.preventDefault();
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onPointerLeave={() => {
-          setHoverCard("none");
-          handlePointerUp();
+        onPointerUp={event => finishGesture(event)}
+        onPointerCancel={event => finishGesture(event, true)}
+        onLostPointerCapture={event => {
+          if (event.target === event.currentTarget) finishGesture(event, true);
         }}
-        className={`relative w-full select-none overflow-hidden touch-pan-y ${
+        onPointerLeave={event => {
+          setCursorMode(null);
+          if (event.pointerType === "mouse" && !event.currentTarget.hasPointerCapture(event.pointerId)) {
+            finishGesture(event, true);
+          }
+        }}
+        className={`relative w-full touch-pan-y touch-pinch-zoom select-none overflow-hidden ${showCursor ? "md:pointer-fine:cursor-none" : ""} ${
           expanded
-            ? "h-[64dvh] min-h-[480px] cursor-none"
-            : "h-[590px] border border-white/10 bg-[#06070c] pt-14 pb-8 sm:h-[640px] lg:cursor-none"
+            ? "h-full min-h-0"
+            : "h-[clamp(390px,75dvh,590px)] border border-white/10 bg-[#06070c] pt-16 pb-16 sm:h-[clamp(430px,80dvh,640px)]"
         }`}
       >
         {/* Subtle Ambilight ceiling glow */}
@@ -323,7 +292,7 @@ export function CinemaProjectsSection({
               type="button"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => setFullscreen(true)}
-              className="pointer-events-auto inline-flex shrink-0 cursor-pointer items-center gap-2 border border-white/20 bg-obsidian/80 px-3.5 py-1.5 text-xs font-semibold tracking-wider text-aluminum uppercase whitespace-nowrap backdrop-blur-md transition-colors duration-200 hover:border-copper hover:bg-copper hover:text-copper-fg"
+              className="pointer-events-auto inline-flex shrink-0 cursor-pointer items-center gap-2 border border-white/20 bg-obsidian/80 min-h-11 px-3.5 py-1.5 text-xs font-semibold tracking-wider text-aluminum uppercase whitespace-nowrap backdrop-blur-md transition-colors duration-200 hover:border-copper hover:bg-copper hover:text-copper-fg"
             >
               <Expand className="h-3.5 w-3.5" />
               <span>{lang === "pt" ? "Tela cheia" : "Expand"}</span>
@@ -338,14 +307,14 @@ export function CinemaProjectsSection({
         >
           <div
             style={{
-              width: `${cardW}px`,
-              height: `${cardH}px`,
               transformStyle: "preserve-3d",
             }}
-            className="relative"
+            className={`relative ${expanded
+              ? "h-[min(430px,100%)] w-[min(286px,74vw)]"
+              : "h-[min(395px,100%)] w-[min(252px,70vw)]"}`}
           >
             {SLOTS.map(({ slotIndex, project }) => {
-              const d = shortestSignedDelta(slotIndex, displayPos, SLOT_COUNT);
+              const d = shortestSignedDelta(slotIndex, position, SLOT_COUNT);
               const absD = Math.abs(d);
               if (absD > maxVisibleD) return null;
 
@@ -353,38 +322,23 @@ export function CinemaProjectsSection({
 
               // Concave cinema arc: outer cards come forward in Z & angle inward toward viewer
               const translateX = d * cardSpacing;
-              const translateZ = absD * absD * 26 - (isHolding ? 110 : 0);
+              const translateZ = absD * absD * 26 - depth * 110;
               const rotateY = -d * 13.5;
-              const scale = isHolding ? 0.93 : 1;
+              const scale = 1 - depth * 0.07;
               const opacity = Math.max(0.18, 1 - Math.max(0, absD - 1.4) * 0.32);
               const zIndex = 40 - Math.round(absD * 8);
 
               return (
                 <div
                   key={slotIndex}
-                  onPointerDown={() => {
-                    dragRef.current.pressedSlot = { slotIndex, project };
-                  }}
-                  onClick={(e) => {
-                    if (e.detail >= 2) {
-                      e.stopPropagation();
-                      openProjectCase(project);
-                    }
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    openProjectCase(project);
-                  }}
-                  onMouseEnter={() =>
-                    setHoverCard(isCenter ? "center" : "side")
-                  }
+                  aria-hidden="true"
+                  onClick={event => activateCard(event, slotIndex)}
                   style={{
                     transform: `translate3d(${translateX}px, -4px, ${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
                     opacity,
                     zIndex,
-                    transition: "transform 160ms ease-out",
                   }}
-                  className="absolute inset-0 cursor-pointer will-change-transform"
+                  className="absolute inset-0 cursor-inherit will-change-transform"
                 >
                   {/* Large Editorial Product Poster Card (Zero awkwardly cropped screenshot text!) */}
                   <div
@@ -415,7 +369,7 @@ export function CinemaProjectsSection({
                         className="text-xs font-bold tracking-wider uppercase tabular-nums"
                         style={{ color: project.accentColor }}
                       >
-                        {project.year}
+                        {project.year[lang]}
                       </span>
                       <span className="text-[11px] font-medium text-aluminum/60">
                         {project.stack[0]}
@@ -423,13 +377,14 @@ export function CinemaProjectsSection({
                     </div>
 
                     {/* Full Uncropped 16:9 Live Screenshot Framed Cleanly in Center */}
-                    <div className="relative z-10 px-3.5 py-2">
-                      <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-white/15 bg-obsidian shadow-lg">
+                    <div className="relative z-10 min-h-0 shrink px-3.5 py-1">
+                      <div className="aspect-[16/10] max-h-full w-full overflow-hidden rounded-lg border border-white/15 bg-obsidian shadow-lg">
                         <img
-                          src={project.image}
-                          alt={project.name}
+                          src={project.thumbnail}
+                          alt=""
+                          loading="lazy"
                           draggable={false}
-                          className={`h-full w-full object-cover object-top transition-[filter] duration-300 ${
+                          className={`h-full w-full ${project.image === project.mobileImage ? "object-contain" : "object-cover object-top"} transition-[filter] duration-300 ${
                             isCenter
                               ? "brightness-105 saturate-105"
                               : "brightness-80 saturate-80"
@@ -439,14 +394,14 @@ export function CinemaProjectsSection({
                     </div>
 
                     {/* Card Footer with crisp title & concise tagline */}
-                    <div className="relative z-10 px-4 pb-4">
+                    <div className="relative z-10 shrink-0 px-4 pb-3">
                       <div className="font-display text-lg leading-tight font-bold text-aluminum">
                         {project.name}
                       </div>
-                      <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-ash">
+                      <p className={`mt-1.5 line-clamp-3 text-xs leading-relaxed text-ash ${expanded ? "[@media(max-height:490px)]:hidden" : ""}`}>
                         {project.tagline[lang]}
                       </p>
-                      <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 text-[11px] text-aluminum/65">
+                      <div className={`mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 text-[11px] text-aluminum/65 ${expanded ? "[@media(max-height:490px)]:hidden" : ""}`}>
                         <span className="truncate">
                           {project.stack.slice(0, 2).join(" · ")}
                         </span>
@@ -472,8 +427,9 @@ export function CinemaProjectsSection({
                   >
                     <div className="relative flex h-full w-full flex-col justify-end overflow-hidden rounded-xl border border-white/10 bg-[#0f1117] p-3">
                       <img
-                        src={project.image}
+                        src={project.thumbnail}
                         alt=""
+                        loading="lazy"
                         draggable={false}
                         className="h-24 w-full rounded-md object-cover object-bottom blur-[1.5px]"
                       />
@@ -482,186 +438,94 @@ export function CinemaProjectsSection({
                 </div>
               );
             })}
+            <button
+              type="button"
+              data-project-card
+              aria-label={lang === "pt" ? `Ver case de ${activeProject.name}` : `View ${activeProject.name} case`}
+              onClick={event => activateCard(event, activeSlot)}
+              className="absolute inset-0 z-50 -translate-y-1 cursor-inherit rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            />
           </div>
         </div>
 
-        {/* Bottom Caption (Clean — no arrow buttons, 100% drag & hold driven) */}
-        <div className="pointer-events-none absolute inset-x-5 bottom-4 z-30 flex items-center justify-between gap-4">
-          <span className="text-xs tracking-wide text-aluminum/60 tabular-nums">
-            {activeProject.name} / {String(activeProjectIdx + 1).padStart(2, "0")}{" "}
-            {lang === "pt" ? "de" : "of"} {String(TOTAL).padStart(2, "0")}
-          </span>
-          <span className="hidden text-xs text-aluminum/50 sm:inline">
-            {lang === "pt"
-              ? "Segure e arraste para girar · Duplo clique para abrir"
-              : "Hold & drag to spin · Double-click to open"}
-          </span>
-        </div>
-
-        {/* Custom Floating Cursor Badge (HOLD / RELEASE / VIEW) */}
-        <motion.div
-          aria-hidden="true"
-          style={{ x: cursorX, y: cursorY }}
-          initial={false}
-          animate={{
-            opacity: hoverCard !== "none" || isHolding ? 1 : 0,
-            scale: isHolding ? 0.94 : hoverCard !== "none" ? 1 : 0.72,
-          }}
-          transition={{ duration: 0.14 }}
-          className="pointer-events-none absolute top-0 left-0 z-40 hidden -translate-x-1/2 -translate-y-1/2 lg:block"
-        >
-          <div className="flex items-stretch gap-1 shadow-[0_14px_34px_rgba(0,0,0,0.75)]">
-            <span
-              style={{ backgroundColor: activeProject.accentColor }}
-              className="flex h-8 w-8 items-center justify-center text-obsidian"
-            >
-              {isHolding ? (
-                <span className="h-2 w-2 rounded-full bg-obsidian" />
-              ) : (
-                <ArrowUpRight className="h-4 w-4 stroke-[2.4]" />
-              )}
+        {!expanded && (
+          <div className="absolute inset-x-3 bottom-1 z-30 flex items-center justify-between gap-2">
+            {renderStepButton(-1)}
+            <div className="min-w-0 text-center">
+              <span aria-live="polite" aria-atomic="true" className="block truncate text-xs text-aluminum/75">
+                {activeProject.name} · {activeProjectIdx + 1}/{TOTAL}
+              </span>
+              {gestureHint()}
+            </div>
+            {renderStepButton(1)}
+          </div>
+        )}
+          <motion.div
+            aria-hidden="true"
+            style={{ x: cursorX, y: cursorY }}
+            className={`pointer-events-none absolute top-0 left-0 z-50 hidden -translate-x-1/2 -translate-y-1/2 items-stretch gap-1 whitespace-nowrap md:pointer-fine:flex ${showCursor ? "visible" : "invisible"}`}
+          >
+            <span style={{ backgroundColor: activeProject.accentColor }} className="flex h-8 w-8 items-center justify-center text-obsidian">
+              {isHolding ? <span className="h-2 w-2 rounded-full bg-obsidian" /> : <ArrowUpRight className="h-4 w-4" />}
             </span>
-            <span className="flex h-8 items-center bg-white px-3.5 font-display text-xs font-bold tracking-wider text-obsidian uppercase whitespace-nowrap">
+            <span className="flex items-center bg-white px-3 text-xs font-bold tracking-wide text-obsidian uppercase">
               {isHolding
-                ? lang === "pt"
-                  ? "Arraste / Soltar"
-                  : "Drag / Release"
-                : hoverCard === "center"
-                  ? lang === "pt"
-                    ? "Duplo clique para abrir"
-                    : "Double-click to open"
-                  : lang === "pt"
-                    ? "Segure para arrastar"
-                    : "Hold to drag"}
+                ? (lang === "pt" ? "Solte para parar" : "Release to stop")
+                : cursorMode === "center"
+                  ? (lang === "pt" ? "Duplo clique para abrir" : "Double-click to open")
+                  : (lang === "pt" ? "Segure para girar" : "Hold to spin")}
             </span>
-          </div>
-        </motion.div>
+          </motion.div>
       </div>
     );
   };
 
-  // Fullscreen Panoramic Portal mounted directly on document.body (z-[200] — ALWAYS above Navbar, ESC & button ALWAYS clickable!)
-  const fullscreenOverlay =
-    mounted &&
-    createPortal(
-      <AnimatePresence>
-        {fullscreen && (
-          <motion.div
-            data-lenis-prevent
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
-            className="fixed inset-0 z-[200] flex flex-col justify-between bg-[#06070c] px-5 py-6 sm:px-10"
-          >
-            {/* Top Bar — Fixed Single-Line Height Across Every Project (No layout shift!) */}
-            <div className="relative z-50 grid h-11 w-full shrink-0 grid-cols-3 items-center gap-2">
-              <div className="type-sm truncate font-medium text-aluminum/70 tabular-nums">
-                <span>
-                  {String(activeProjectIdx + 1).padStart(2, "0")} /{" "}
-                  {String(TOTAL).padStart(2, "0")}
-                </span>
-                <span className="hidden sm:inline">
-                  {" "}
-                  · {activeProject.name}
-                </span>
-              </div>
-
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setFullscreen(false)}
-                  className="inline-flex cursor-pointer items-center gap-2 bg-white px-4 py-2 font-display text-xs font-bold tracking-[0.16em] text-obsidian uppercase whitespace-nowrap shadow-xl transition-transform duration-150 hover:scale-105 sm:px-5"
-                >
-                  <span>{lang === "pt" ? "Fechar" : "Close"}</span>
-                  <span className="hidden border border-obsidian/25 px-1.5 py-0.5 text-[10px] sm:inline">
-                    ESC
-                  </span>
-                </button>
-              </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFullscreen(false);
-                    onSelectProject(activeProject);
-                  }}
-                  className="type-sm inline-flex cursor-pointer items-center gap-1 font-semibold text-copper whitespace-nowrap transition-opacity duration-200 hover:opacity-80"
-                >
-                  <span>{lang === "pt" ? "Detalhes" : "Case"}</span>
-                  <ArrowUpRight className="h-4 w-4 shrink-0" />
-                </button>
-              </div>
-            </div>
-
-            {/* Full-Width Panoramic Curved Wall */}
-            <div className="-mx-5 my-auto sm:-mx-10">
-              {renderCurvedWall(true)}
-            </div>
-
-            {/* Bottom Monumental Active Project Name (Single line clamp so height never jumps) */}
-            <div className="relative z-50 flex w-full shrink-0 items-end justify-between gap-6 border-t border-white/10 pt-4">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeProject.id}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -12 }}
-                  transition={{ duration: 0.22 }}
-                  className="truncate font-display text-[clamp(1.65rem,6vw,5.4rem)] leading-none font-bold tracking-[-0.04em] text-aluminum uppercase"
-                >
-                  {activeProject.name}
-                </motion.div>
-              </AnimatePresence>
-
-              <div className="hidden pb-1 text-right sm:block">
-                <div className="type-sm text-aluminum/80">
-                  {activeProject.platformSummary[lang]}
-                </div>
-                <div className="type-sm text-ash">
-                  {lang === "pt"
-                    ? "Segure e arraste para girar · ESC para sair"
-                    : "Hold & drag to spin · Press ESC to close"}
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>,
-      document.body
+  function renderStepButton(direction: -1 | 1) {
+    const previous = direction === -1;
+    const label = previous
+      ? (lang === "pt" ? "Projeto anterior" : "Previous project")
+      : (lang === "pt" ? "Próximo projeto" : "Next project");
+    const Icon = previous ? ArrowLeft : ArrowRight;
+    return (
+      <button
+        type="button"
+        aria-label={label}
+        onClick={() => step(direction)}
+        className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-obsidian/85 text-aluminum transition-colors hover:border-copper hover:text-copper"
+      >
+        <Icon className="h-4 w-4" />
+      </button>
     );
-
-  // Case Study Modal Portal
-  const caseModal =
-    mounted &&
-    createPortal(
-      <AnimatePresence>
-        {selectedProject && (
-          <ProjectCaseModal
-            project={selectedProject}
-            lang={lang}
-            onClose={() => onSelectProject(null)}
-          />
-        )}
-      </AnimatePresence>,
-      document.body
-    );
+  }
 
   const progressRatio = ((activeProjectIdx + 1) / TOTAL) * 100;
 
   return (
     <section
       id="projetos"
+      tabIndex={-1}
       className="relative flex min-h-[100dvh] w-full flex-col justify-between border-t border-white/10 bg-[#07080d]/55 px-6 py-20 md:px-12 lg:px-16"
     >
       {/* Full-Width Diego Gomes Split Stage (NO cramped max-w-7xl!) */}
       <div className="my-auto grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
         {/* Left Editorial Column (~34% width) */}
-        <div className="flex flex-col justify-between lg:col-span-4">
+        <div className="flex min-w-0 flex-col justify-between lg:col-span-4">
+          <label className="mb-5 flex flex-col gap-1 text-sm font-medium text-ash lg:hidden">
+            {lang === "pt" ? "Escolher projeto" : "Choose a project"}
+            <select
+              value={activeProjectIdx}
+              onChange={event => spinToProject(Number(event.target.value))}
+              className="min-h-11 w-full rounded-lg border border-white/25 bg-carbon px-3 text-base text-aluminum"
+            >
+              {PROJECTS.map((project, index) => (
+                <option key={project.id} value={index}>{project.name}</option>
+              ))}
+            </select>
+          </label>
           <AnimatePresence mode="wait">
             <motion.div
               key={activeProject.id}
+              className="flex flex-col"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -12 }}
@@ -674,7 +538,7 @@ export function CinemaProjectsSection({
                 / {String(TOTAL).padStart(2, "0")}
               </div>
 
-              <h2 className="mt-3 font-display text-[clamp(2.35rem,4.2vw,4rem)] leading-[0.94] font-bold tracking-[-0.035em] text-aluminum uppercase">
+              <h2 className="mt-3 font-display text-[clamp(1.85rem,8vw,2.35rem)] leading-[0.98] font-bold tracking-[-0.035em] text-aluminum uppercase lg:text-[clamp(2.35rem,4.2vw,4rem)]">
                 {activeProject.name}
               </h2>
 
@@ -684,7 +548,7 @@ export function CinemaProjectsSection({
               />
 
               {/* Structured Type / Stack metadata */}
-              <dl className="mt-7 space-y-2.5 border-y border-white/10 py-4 text-sm">
+              <dl className="order-2 mt-7 space-y-2.5 border-y border-white/10 py-4 text-sm lg:order-none">
                 <div className="grid grid-cols-12 gap-2">
                   <dt className="col-span-4 text-ash uppercase tracking-wider text-xs pt-0.5">
                     {lang === "pt" ? "Tipo" : "Type"}
@@ -704,12 +568,12 @@ export function CinemaProjectsSection({
               </dl>
 
               {/* Project About Paragraph */}
-              <p className="type-body mt-6 text-ash">
+              <p className="type-body order-3 mt-6 text-ash lg:order-none">
                 {activeProject.summary[lang]}
               </p>
 
               {/* Sharp Rectangular CTA (VIEW CASE ->) */}
-              <div className="mt-8 flex flex-wrap items-center gap-5">
+              <div className="order-1 mt-5 flex flex-wrap items-center gap-4 lg:order-none lg:mt-8">
                 <button
                   type="button"
                   onClick={() => onSelectProject(activeProject)}
@@ -726,7 +590,7 @@ export function CinemaProjectsSection({
                     rel="noopener noreferrer"
                     className="type-sm inline-flex items-center gap-1.5 font-medium text-aluminum/75 transition-colors duration-200 hover:text-copper"
                   >
-                    <span>{lang === "pt" ? "Abrir site" : "Live site"}</span>
+                    <span>{activeProject.liveLabel?.[lang] ?? (lang === "pt" ? "Abrir site" : "Live site")}</span>
                     <ArrowUpRight className="h-4 w-4" />
                   </a>
                 )}
@@ -747,11 +611,11 @@ export function CinemaProjectsSection({
         </div>
 
         {/* Right Full-Scale Curved 3D Cinema Wall (~66% width) */}
-        <div className="lg:col-span-8">{renderCurvedWall(false)}</div>
+        <div className="min-w-0 lg:col-span-8">{renderCurvedWall(false)}</div>
       </div>
 
       {/* Bottom Full-Width Progress Bar & Quick Project Index (Diego Gomes footer strip) */}
-      <div className="mt-10 w-full border-t border-white/10 pt-5">
+      <div className="mt-10 hidden w-full border-t border-white/10 pt-5 lg:block">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             {PROJECTS.map((proj, idx) => {
@@ -761,7 +625,8 @@ export function CinemaProjectsSection({
                   key={proj.id}
                   type="button"
                   onClick={() => spinToProject(idx)}
-                  className={`type-sm cursor-pointer transition-colors duration-200 ${
+                  aria-pressed={active}
+                  className={`type-sm min-h-11 cursor-pointer transition-colors duration-200 ${
                     active
                       ? "font-bold text-aluminum"
                       : "text-ash hover:text-aluminum"
@@ -799,8 +664,53 @@ export function CinemaProjectsSection({
         </div>
       </div>
 
-      {fullscreenOverlay}
-      {caseModal}
+      {fullscreen && (
+        <Modal
+          label={lang === "pt" ? "Galeria de projetos" : "Project gallery"}
+          onClose={() => setFullscreen(false)}
+          onKeyDown={event => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              step(event.key === "ArrowLeft" ? -1 : 1);
+            }
+          }}
+          className="fixed inset-0 m-0 grid h-dvh max-h-none w-full max-w-none grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden bg-[#06070c] px-3 py-2 text-aluminum sm:px-6 sm:py-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setFullscreen(false)}
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 border border-white/25 px-4 text-sm font-semibold hover:border-white"
+            >
+              <X className="h-4 w-4" />
+              {lang === "pt" ? "Fechar" : "Close"}
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectProject(activeProject)}
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-semibold hover:text-copper"
+            >
+              {lang === "pt" ? "Detalhes" : "Details"}
+              <ArrowUpRight className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="min-h-0">{renderCurvedWall(true)}</div>
+          <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-2">
+            {renderStepButton(-1)}
+            <div aria-live="polite" aria-atomic="true" className="min-w-0 text-center">
+              <span className="block text-xs text-ash tabular-nums">{activeProjectIdx + 1} / {TOTAL}</span>
+              <span className="block font-display text-[clamp(1.1rem,3.7vw,3.75rem)] leading-tight font-bold uppercase">
+                {activeProject.name}
+              </span>
+              {gestureHint()}
+            </div>
+            {renderStepButton(1)}
+          </div>
+        </Modal>
+      )}
+      {selectedProject && (
+        <ProjectCaseModal project={selectedProject} lang={lang} onClose={() => onSelectProject(null)} />
+      )}
     </section>
   );
 }
@@ -814,57 +724,27 @@ function ProjectCaseModal({
   lang: Lang;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overflow = "hidden";
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [onClose]);
-
   return (
-    <motion.div
-      data-lenis-prevent
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      onClick={onClose}
-      className="fixed inset-0 z-[210] flex items-center justify-center bg-black/84 p-4 backdrop-blur-md md:p-8"
+    <Modal
+      label={project.name}
+      onClose={onClose}
+      className="fixed inset-0 m-auto flex max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-carbon text-aluminum shadow-2xl"
     >
-      <motion.div
-        data-lenis-prevent
-        initial={{ opacity: 0, scale: 0.96, y: 16 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 12 }}
-        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        onClick={(e) => e.stopPropagation()}
-        onWheel={(e) => e.stopPropagation()}
-        className="relative max-h-[92vh] w-full max-w-5xl overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-carbon shadow-2xl"
-      >
+      <div className="relative min-h-0 overflow-y-auto overscroll-contain">
         <button
           type="button"
           onClick={onClose}
-          aria-label="Fechar detalhes do projeto"
-          className="absolute top-4 right-4 z-20 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-obsidian/85 text-aluminum transition-colors duration-200 hover:border-copper hover:bg-copper hover:text-copper-fg"
+          aria-label={lang === "pt" ? "Fechar detalhes do projeto" : "Close project details"}
+          className="sticky top-2 z-20 mt-2 mr-2 mb-[-52px] ml-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-obsidian/85 text-aluminum transition-colors duration-200 hover:border-copper hover:bg-copper hover:text-copper-fg"
         >
           <X className="h-5 w-5" />
         </button>
 
-        <div className="aspect-[16/9] w-full overflow-hidden border-b border-white/10 bg-obsidian">
+        <div className="aspect-[16/9] max-h-[44dvh] w-full overflow-hidden border-b border-white/10 bg-obsidian">
           <img
             src={project.image}
             alt={project.name}
-            className="h-full w-full object-cover object-top"
+            className={`h-full w-full ${project.image === project.mobileImage ? "object-contain" : "object-cover object-top"}`}
           />
         </div>
 
@@ -875,7 +755,7 @@ function ProjectCaseModal({
                 className="type-sm font-semibold"
                 style={{ color: project.accentColor }}
               >
-                {project.client[lang]} · {project.year}
+                {project.client[lang]} · {project.year[lang]}
               </div>
               <h3 className="section-heading mt-1">{project.name}</h3>
               <p className="type-sm mt-1 text-ash">
@@ -891,7 +771,7 @@ function ProjectCaseModal({
                   rel="noopener noreferrer"
                   className="type-sm inline-flex items-center gap-2 rounded-full bg-copper px-5 py-2.5 font-bold text-copper-fg transition-colors duration-200 hover:bg-copper-bright"
                 >
-                  <span>{UI_COPY.projects.visitLive[lang]}</span>
+                  <span>{project.liveLabel?.[lang] ?? UI_COPY.projects.visitLive[lang]}</span>
                   <ArrowUpRight className="h-4 w-4" />
                 </a>
               )}
@@ -957,7 +837,7 @@ function ProjectCaseModal({
             </div>
           </div>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </Modal>
   );
 }

@@ -1,15 +1,13 @@
 "use client";
 
-import { useState } from "react";
 import {
   ArrowUpRight,
-  Check,
-  Copy,
   Github,
   Languages,
   Linkedin,
 } from "lucide-react";
 import { PROFILE, type Lang } from "@/data/portfolio";
+import { CopyEmailButton } from "@/components/CopyEmailButton";
 
 interface ContactFooterProps {
   lang: Lang;
@@ -17,14 +15,6 @@ interface ContactFooterProps {
 }
 
 export function ContactFooter({ lang, onToggleLang }: ContactFooterProps) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopyEmail = () => {
-    navigator.clipboard?.writeText(PROFILE.email);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2200);
-  };
-
   return (
     <footer
       id="contato"
@@ -71,31 +61,11 @@ export function ContactFooter({ lang, onToggleLang }: ContactFooterProps) {
             <div className="mt-6 flex flex-wrap items-center gap-3.5">
               <a
                 href={`mailto:${PROFILE.email}`}
-                className="font-display text-lg font-medium text-aluminum underline decoration-white/50 underline-offset-8 transition-colors duration-200 hover:text-copper hover:decoration-copper sm:text-xl"
+                className="flex min-h-11 max-w-full items-center break-all font-display text-lg font-medium text-aluminum underline decoration-white/50 underline-offset-8 transition-colors duration-200 hover:text-copper hover:decoration-copper sm:text-xl"
               >
                 {PROFILE.email}
               </a>
-              <button
-                type="button"
-                onClick={handleCopyEmail}
-                aria-label={lang === "pt" ? "Copiar e-mail" : "Copy email"}
-                className="type-sm inline-flex cursor-pointer items-center gap-1.5 border border-white/18 bg-white/[0.04] px-3 py-1.5 text-aluminum/80 transition-colors duration-200 hover:border-copper hover:text-copper"
-              >
-                {copied ? (
-                  <Check className="h-4 w-4 text-copper" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-                <span>
-                  {copied
-                    ? lang === "pt"
-                      ? "Copiado"
-                      : "Copied"
-                    : lang === "pt"
-                      ? "Copiar"
-                      : "Copy"}
-                </span>
-              </button>
+              <CopyEmailButton lang={lang} compact />
             </div>
 
             {/* Vertical Architectural Square Icon Stack */}
@@ -126,7 +96,7 @@ export function ContactFooter({ lang, onToggleLang }: ContactFooterProps) {
                     ? "Alternar idioma para Inglês"
                     : "Switch language to Portuguese"
                 }
-                title={lang === "pt" ? "Switch to EN" : "Mudar para PT"}
+                title={lang === "pt" ? "Mudar para inglês" : "Switch to Portuguese"}
                 className="flex h-12 w-12 cursor-pointer items-center justify-center border border-white/18 bg-white/[0.03] text-aluminum/85 transition-[border-color,background-color,color] duration-200 hover:border-copper hover:bg-copper hover:text-copper-fg"
               >
                 <Languages className="h-5 w-5" />
@@ -192,7 +162,7 @@ export function ContactFooter({ lang, onToggleLang }: ContactFooterProps) {
               href={PROFILE.linkedin}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 transition-colors duration-200 hover:text-copper"
+              className="inline-flex min-h-11 items-center gap-1 transition-colors duration-200 hover:text-copper"
             >
               <span>LinkedIn</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -201,7 +171,7 @@ export function ContactFooter({ lang, onToggleLang }: ContactFooterProps) {
               href={PROFILE.github}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 transition-colors duration-200 hover:text-copper"
+              className="inline-flex min-h-11 items-center gap-1 transition-colors duration-200 hover:text-copper"
             >
               <span>GitHub</span>
               <ArrowUpRight className="h-3.5 w-3.5" />

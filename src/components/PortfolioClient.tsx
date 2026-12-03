@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { PROJECTS, type Lang, type ProjectCase } from "@/data/portfolio";
 import { SmoothScrollProvider } from "@/components/SmoothScrollProvider";
@@ -25,9 +25,12 @@ function computeThemeTokens(hex: string) {
   const bb = Math.min(255, Math.round(b + (255 - b) * 0.2));
   const bright = `#${((1 << 24) + (br << 16) + (bg << 8) + bb).toString(16).slice(1)}`;
 
-  // WCAG AA foreground contrast (white on deep purple/indigo, obsidian on light gold/cyan/coral/amber)
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  const fg = luminance < 0.52 ? "#ffffff" : "#08090b";
+  const linear = [r, g, b].map((value) => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+  const fg = luminance > 0.18 ? "#000000" : "#ffffff";
 
   return {
     hex,
@@ -40,12 +43,91 @@ function computeThemeTokens(hex: string) {
 export function PortfolioClient() {
   const [lang, setLang] = useState<Lang>("pt");
   const [activeHeroIdx, setActiveHeroIdx] = useState(0);
+  const [selectionRequest, setSelectionRequest] = useState({ index: 0, revision: 0 });
   const [selectedProject, setSelectedProject] = useState<ProjectCase | null>(
     null
   );
-  const [commandOpen, setCommandOpen] = useState(false);
+  const [navigation, setNavigation] = useState<"menu" | "commands" | null>(null);
+  const caseOrigin = useRef<{ url: string; trigger: HTMLElement | null; scrollY: number } | null>(null);
 
   const activeAccentHex = PROJECTS[activeHeroIdx]?.accentColor ?? "#6F5BFF";
+
+  function selectFromHero(index: number) {
+    setActiveHeroIdx(index);
+    setSelectionRequest((previous) => ({ index, revision: previous.revision + 1 }));
+  }
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("portfolio-language");
+      if (saved === "en" || saved === "pt") setLang(saved);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
+  }, [lang]);
+
+  function changeLang(next: Lang) {
+    setLang(next);
+    try {
+      localStorage.setItem("portfolio-language", next);
+    } catch {}
+  }
+
+  const toggleLang = () => changeLang(lang === "pt" ? "en" : "pt");
+  const setMobileOpen = useCallback((open: boolean) => {
+    setNavigation((current) => open ? "menu" : current === "menu" ? null : current);
+  }, []);
+
+  useEffect(() => {
+    function readCaseLink(event?: HashChangeEvent) {
+      const index = PROJECTS.findIndex((project) => location.hash === `#projeto/${project.id}`);
+      setSelectedProject(PROJECTS[index] ?? null);
+      if (index >= 0) {
+        setNavigation(null);
+        setActiveHeroIdx(index);
+        setSelectionRequest((previous) => ({ index, revision: previous.revision + 1 }));
+        if (!caseOrigin.current || !history.state?.portfolioCase) document.getElementById("projetos")?.scrollIntoView();
+      } else {
+        const origin = caseOrigin.current;
+        if (event && new URL(event.oldURL).hash.startsWith("#projeto/") && origin?.url === location.href) {
+          requestAnimationFrame(() => {
+            window.scrollTo({ top: origin.scrollY, behavior: "instant" });
+            if (origin.trigger?.isConnected) origin.trigger.focus({ preventScroll: true });
+          });
+        }
+      }
+    }
+    readCaseLink();
+    window.addEventListener("hashchange", readCaseLink);
+    return () => window.removeEventListener("hashchange", readCaseLink);
+  }, []);
+
+  function showCase(project: ProjectCase | null) {
+    if (project) {
+      const hash = `#projeto/${project.id}`;
+      if (location.hash !== hash) {
+        caseOrigin.current = {
+          url: location.href,
+          trigger: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+          scrollY: window.scrollY,
+        };
+        history.pushState({ ...history.state, portfolioCase: true }, "", hash);
+      }
+    } else if (location.hash.startsWith("#projeto/")) {
+      if (caseOrigin.current && history.state?.portfolioCase) history.back();
+      else {
+        history.replaceState({ ...history.state, portfolioCase: false }, "", "#projetos");
+        requestAnimationFrame(() => {
+          const section = document.getElementById("projetos");
+          section?.focus({ preventScroll: true });
+          section?.scrollIntoView({ behavior: "instant" });
+        });
+      }
+    }
+    setSelectedProject(project);
+  }
 
   // Sync global CSS accent variables across the ENTIRE page whenever the selected project changes
   useEffect(() => {
@@ -61,48 +143,54 @@ export function PortfolioClient() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setCommandOpen((prev) => !prev);
+        if (e.repeat || (document.querySelector("dialog[open]") && navigation !== "commands")) return;
+        setNavigation(navigation === "commands" ? null : "commands");
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [navigation]);
 
   return (
     <MotionConfig reducedMotion="user">
       <SmoothScrollProvider>
         <InteractiveAmbientCanvas accentHex={activeAccentHex} />
+        <a className="skip-link" href="#conteudo">{lang === "pt" ? "Pular para o conteúdo" : "Skip to content"}</a>
         <Navbar
           lang={lang}
-          onChangeLang={setLang}
-          onOpenCommand={() => setCommandOpen(true)}
+          onChangeLang={changeLang}
+          onOpenCommand={() => setNavigation("commands")}
+          mobileOpen={navigation === "menu"}
+          setMobileOpen={setMobileOpen}
         />
-        <main className="relative z-10">
+        <main id="conteudo" tabIndex={-1} className="relative z-10">
           <Hero3DStage
             lang={lang}
             activeIdx={activeHeroIdx}
-            onChangeActiveIdx={setActiveHeroIdx}
-            onInspectProject={(project) => setSelectedProject(project)}
+            onChangeActiveIdx={selectFromHero}
+            onAutoAdvance={setActiveHeroIdx}
+            dialogOpen={selectedProject !== null || navigation !== null}
+            onExplore={() => selectFromHero(activeHeroIdx)}
+            onInspectProject={showCase}
           />
           <CinemaProjectsSection
             lang={lang}
+            selectionRequest={selectionRequest}
             selectedProject={selectedProject}
-            onSelectProject={setSelectedProject}
+            onSelectProject={showCase}
           />
           <ExperienceSection lang={lang} />
           <ContactFooter
             lang={lang}
-            onToggleLang={() =>
-              setLang((prev) => (prev === "pt" ? "en" : "pt"))
-            }
+            onToggleLang={toggleLang}
           />
         </main>
         <CommandPalette
-          open={commandOpen}
+          open={navigation === "commands"}
           lang={lang}
-          onClose={() => setCommandOpen(false)}
-          onToggleLang={() => setLang((prev) => (prev === "pt" ? "en" : "pt"))}
-          onSelectProject={(project) => setSelectedProject(project)}
+          onClose={() => setNavigation(null)}
+          onToggleLang={toggleLang}
+          onSelectProject={showCase}
         />
       </SmoothScrollProvider>
     </MotionConfig>

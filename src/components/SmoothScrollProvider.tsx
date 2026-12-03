@@ -22,13 +22,20 @@ export function SmoothScrollProvider({
     });
 
     let rafId = 0;
+    function stopOnHistoryChange() {
+      if (lenis.isScrolling !== "smooth") return;
+      lenis.stop();
+      lenis.start();
+    }
     function raf(time: number) {
       lenis.raf(time);
       rafId = requestAnimationFrame(raf);
     }
 
     rafId = requestAnimationFrame(raf);
+    window.addEventListener("popstate", stopOnHistoryChange);
     return () => {
+      window.removeEventListener("popstate", stopOnHistoryChange);
       cancelAnimationFrame(rafId);
       lenis.destroy();
     };

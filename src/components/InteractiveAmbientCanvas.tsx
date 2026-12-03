@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface InteractiveAmbientCanvasProps {
   accentHex: string;
@@ -23,6 +23,7 @@ export function InteractiveAmbientCanvas({
   accentHex,
 }: InteractiveAmbientCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [interactive, setInteractive] = useState(false);
   const targetRgbRef = useRef<[number, number, number]>(hexToRgb(accentHex));
   const currentRgbRef = useRef<[number, number, number]>(hexToRgb(accentHex));
 
@@ -31,12 +32,16 @@ export function InteractiveAmbientCanvas({
   }, [accentHex]);
 
   useEffect(() => {
+    const input = window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+    const update = () => setInteractive(input.matches);
+    update();
+    input.addEventListener("change", update);
+    return () => input.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
-    const prefersReduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -81,8 +86,12 @@ export function InteractiveAmbientCanvas({
     window.addEventListener("pointerleave", onPointerLeave);
 
     let rafId = 0;
+    let lastFrame = -Infinity;
 
     const draw = (time: number) => {
+      rafId = requestAnimationFrame(draw);
+      if (time - lastFrame < 1000 / 30) return;
+      lastFrame = time;
       // Smoothly interpolate global ambient theme color across the whole page
       const cur = currentRgbRef.current;
       const tgt = targetRgbRef.current;
@@ -95,7 +104,7 @@ export function InteractiveAmbientCanvas({
       const bCol = Math.round(cur[2]);
 
       const ease = pointer.active ? 0.1 : 0.03;
-      if (!pointer.active && !prefersReduced) {
+      if (!pointer.active) {
         pointer.targetX = width * (0.5 + Math.sin(time * 0.00035) * 0.24);
         pointer.targetY = height * (0.42 + Math.cos(time * 0.00028) * 0.18);
       }
@@ -160,12 +169,10 @@ export function InteractiveAmbientCanvas({
             const strength = 1 - dist / influenceRadius;
             const easedStrength = strength * strength;
 
-            if (!prefersReduced) {
-              const push = easedStrength * 10;
-              const angle = Math.atan2(dy, dx);
-              drawX += Math.cos(angle) * push;
-              drawY += Math.sin(angle) * push;
-            }
+            const push = easedStrength * 10;
+            const angle = Math.atan2(dy, dx);
+            drawX += Math.cos(angle) * push;
+            drawY += Math.sin(angle) * push;
 
             radius = 1 + easedStrength * 1.9;
             alpha = 0.16 + easedStrength * 0.74;
@@ -181,9 +188,6 @@ export function InteractiveAmbientCanvas({
         }
       }
 
-      if (!prefersReduced) {
-        rafId = requestAnimationFrame(draw);
-      }
     };
 
     rafId = requestAnimationFrame(draw);
@@ -194,8 +198,9 @@ export function InteractiveAmbientCanvas({
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerleave", onPointerLeave);
     };
-  }, []);
+  }, [interactive]);
 
+  if (!interactive) return <div className="ambient-static" aria-hidden="true" />;
   return (
     <canvas
       ref={canvasRef}

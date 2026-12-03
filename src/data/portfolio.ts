@@ -9,7 +9,7 @@ export interface ProjectCase {
   id: string;
   name: string;
   client: LocalizedText;
-  year: string;
+  year: LocalizedText;
   platformSummary: LocalizedText;
   tagline: LocalizedText;
   summary: LocalizedText;
@@ -21,10 +21,11 @@ export interface ProjectCase {
   stack: string[];
   accentColor: string;
   image: string;
-  mobileImage: string;
-  mobileObjectPosition?: string;
+  thumbnail: string;
+  mobileImage?: string;
   secondaryImage?: string;
   liveUrl?: string;
+  liveLabel?: LocalizedText;
   githubUrl?: string;
 }
 
@@ -60,7 +61,7 @@ export const UI_COPY = {
     experience: { pt: "Trajetória", en: "Experience" },
     education: { pt: "Formação", en: "Education" },
     contact: { pt: "Contato", en: "Contact" },
-    quickNav: { pt: "Busca rápida", en: "Quick jump" },
+    quickNav: { pt: "Navegação rápida", en: "Quick navigation" },
   },
   hero: {
     headline: {
@@ -120,8 +121,8 @@ export const UI_COPY = {
   },
   experience: {
     heading: {
-      pt: "Sete anos entregando software de escala",
-      en: "Seven years shipping production software",
+      pt: "Trajetória em engenharia de software",
+      en: "Software engineering experience",
     },
     sub: {
       pt: "Experiência contínua desde 2019 construindo aplicativos mobile, Smart TVs e aplicações web de alta exigência para grandes empresas.",
@@ -166,7 +167,7 @@ export const PROJECTS: ProjectCase[] = [
       pt: "Produto Próprio · EdTech Simulados ENEM",
       en: "Personal Product · ENEM Exam Prep EdTech",
     },
-    year: "2026",
+    year: { pt: "2026", en: "2026" },
     platformSummary: {
       pt: "Web App EdTech · Prática Diária & Redação",
       en: "EdTech Web App · Daily Practice & Essays",
@@ -197,8 +198,9 @@ export const PROJECTS: ProjectCase[] = [
     },
     stack: ["Next.js", "TypeScript", "OAuth", "Tailwind CSS", "Analytics"],
     accentColor: "#6F5BFF",
-    image: "/images/no-seu-ritmo.png",
-    mobileImage: "/images/mobile-no-seu-ritmo.png",
+    image: "/images/no-seu-ritmo.webp",
+    thumbnail: "/images/no-seu-ritmo-thumb.webp",
+    mobileImage: "/images/mobile-no-seu-ritmo.webp",
     liveUrl: "https://no-seu-ritmo.vercel.app/",
   },
   {
@@ -208,7 +210,7 @@ export const PROJECTS: ProjectCase[] = [
       pt: "Projeto Open Source · Desktop Windows & Linux",
       en: "Open Source Product · Windows & Linux Desktop",
     },
-    year: "2026",
+    year: { pt: "2026", en: "2026" },
     platformSummary: {
       pt: "Desktop Nativo · Electron + C# (.NET)",
       en: "Native Desktop · Electron + C# (.NET)",
@@ -239,9 +241,8 @@ export const PROJECTS: ProjectCase[] = [
     },
     stack: ["Electron", "C# .NET", "Node.js", "PresentMon", "Tesseract.js", "GitHub Actions"],
     accentColor: "#2EE6C5",
-    image: "/images/ultragmonitor.png",
-    mobileImage: "/images/ultragmonitor.png",
-    mobileObjectPosition: "42% 45%",
+    image: "/images/ultragmonitor.webp",
+    thumbnail: "/images/ultragmonitor-thumb.webp",
     githubUrl: "https://github.com/bypauloazevedo/UltraGMonitor",
   },
   {
@@ -251,7 +252,7 @@ export const PROJECTS: ProjectCase[] = [
       pt: "Produto Próprio · Diagnóstico Mobile Web",
       en: "Personal Product · Mobile Hardware Diagnostics",
     },
-    year: "2026",
+    year: { pt: "2026", en: "2026" },
     platformSummary: {
       pt: "Web App · Diagnóstico de Hardware no Navegador",
       en: "Web App · Browser Hardware Diagnostics",
@@ -282,8 +283,9 @@ export const PROJECTS: ProjectCase[] = [
     },
     stack: ["Next.js", "TypeScript", "Tailwind CSS", "Web APIs", "Framer Motion"],
     accentColor: "#FF6B2C",
-    image: "/images/sinal.png",
-    mobileImage: "/images/mobile-sinal.png",
+    image: "/images/sinal.webp",
+    thumbnail: "/images/sinal-thumb.webp",
+    mobileImage: "/images/mobile-sinal.webp",
     liveUrl: "https://sinal-two.vercel.app/",
   },
   {
@@ -293,10 +295,10 @@ export const PROJECTS: ProjectCase[] = [
       pt: "Confederação Brasileira de Futebol (CBF)",
       en: "Brazilian Football Confederation (CBF)",
     },
-    year: "2025",
+    year: { pt: "2025", en: "2025" },
     platformSummary: {
       pt: "Web Operacional + App Mobile · Acesso Restrito",
-      en: "Operational Web Portal + Mobile App",
+      en: "Operational Web Portal + Mobile App · Restricted access",
     },
     tagline: {
       pt: "A operação de segurança e controle da delegação da Seleção Brasileira em tempo real.",
@@ -324,8 +326,10 @@ export const PROJECTS: ProjectCase[] = [
     },
     stack: ["React Native", "Next.js", "TypeScript", "Firebase", "Node.js"],
     accentColor: "#F7D154",
-    image: "/images/cbf-security.png",
-    mobileImage: "/images/mobile-cbf-security.png",
+    image: "/images/cbf-security.webp",
+    thumbnail: "/images/cbf-security-thumb.webp",
+    mobileImage: "/images/mobile-cbf-security.webp",
+    liveLabel: { pt: "Abrir portal restrito", en: "Open restricted portal" },
     liveUrl: "https://cbf-security-web.vercel.app/",
   },
   {
@@ -335,7 +339,7 @@ export const PROJECTS: ProjectCase[] = [
       pt: "Instituição Religiosa · Fundada em 1974 (RJ)",
       en: "Cultural & Spiritual Institution · Est. 1974 (RJ)",
     },
-    year: "2026",
+    year: { pt: "2026", en: "2026" },
     platformSummary: {
       pt: "Portal Institucional + Agenda + PWA de Membros",
       en: "Institutional Portal + Calendar + Member PWA",
@@ -366,8 +370,9 @@ export const PROJECTS: ProjectCase[] = [
     },
     stack: ["Next.js", "TypeScript", "Tailwind CSS", "PWA", "Maps Integration"],
     accentColor: "#D9B65B",
-    image: "/images/cabana-obaluae.png",
-    mobileImage: "/images/mobile-cabana-obaluae.png",
+    image: "/images/cabana-obaluae.webp",
+    thumbnail: "/images/cabana-obaluae-thumb.webp",
+    mobileImage: "/images/mobile-cabana-obaluae.webp",
     liveUrl: "https://cabana-obaluae.vercel.app/",
   },
   {
@@ -377,7 +382,7 @@ export const PROJECTS: ProjectCase[] = [
       pt: "Grupo Bandeirantes de Comunicação",
       en: "Grupo Bandeirantes de Comunicação",
     },
-    year: "2022–Atual",
+    year: { pt: "2022–Atual", en: "2022–Present" },
     platformSummary: {
       pt: "6 plataformas · iOS, Android, Smart TVs e Web",
       en: "6 platforms · iOS, Android, Smart TVs & Web",
@@ -408,8 +413,9 @@ export const PROJECTS: ProjectCase[] = [
     },
     stack: ["React Native", "Next.js", "TypeScript", "Redux Toolkit", "RTK Query", "Expo"],
     accentColor: "#E58E26",
-    image: "/images/bandplay.png",
-    mobileImage: "/images/bandplay.png",
+    image: "/images/bandplay-web.webp",
+    thumbnail: "/images/bandplay-thumb.webp",
+    mobileImage: "/images/bandplay.webp",
     liveUrl: "https://bandplay.com",
   },
 ];

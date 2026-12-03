@@ -1,232 +1,209 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import {
-  Briefcase,
-  Command,
-  FolderKanban,
-  GraduationCap,
-  Layers,
-  Mail,
-  X,
-} from "lucide-react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
+import { easeInOut, motion } from "framer-motion";
+import Lenis from "lenis";
+import { Briefcase, FolderKanban, GraduationCap, Mail, Menu, X } from "lucide-react";
 import { PROFILE, UI_COPY, type Lang } from "@/data/portfolio";
+import { Modal } from "@/components/Modal";
 import { cn } from "@/lib/utils";
 
 interface NavbarProps {
   lang: Lang;
   onChangeLang: (lang: Lang) => void;
   onOpenCommand: () => void;
+  mobileOpen: boolean;
+  setMobileOpen: (open: boolean) => void;
 }
 
-export function Navbar({ lang, onChangeLang, onOpenCommand }: NavbarProps) {
-  const [scrolled, setScrolled] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [activeId, setActiveId] = useState<string>("topo");
+const links = [
+  { id: "projetos", label: UI_COPY.nav.projects, icon: FolderKanban },
+  { id: "trajetoria", label: UI_COPY.nav.experience, icon: Briefcase },
+  { id: "formacao", label: UI_COPY.nav.education, icon: GraduationCap },
+  { id: "contato", label: UI_COPY.nav.contact, icon: Mail },
+];
 
-  const links = [
-    { id: "projetos", href: "#projetos", label: UI_COPY.nav.projects[lang], icon: FolderKanban },
-    { id: "trajetoria", href: "#trajetoria", label: UI_COPY.nav.experience[lang], icon: Briefcase },
-    { id: "formacao", href: "#formacao", label: UI_COPY.nav.education[lang], icon: GraduationCap },
-    { id: "contato", href: "#contato", label: UI_COPY.nav.contact[lang], icon: Mail },
-  ];
+export function Navbar({ lang, onChangeLang, onOpenCommand, mobileOpen, setMobileOpen }: NavbarProps) {
+  const [scrolled, setScrolled] = useState(false);
+  const [activeId, setActiveId] = useState("topo");
+  const [shortcut, setShortcut] = useState("Ctrl+K");
+  const navTitle = lang === "pt" ? "Navegação principal" : "Main navigation";
+  const commandTitle = lang === "pt" ? "Navegação rápida" : "Quick navigation";
 
   useEffect(() => {
-    const ids = ["projetos", "trajetoria", "formacao", "contato"];
+    setShortcut(/Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘K" : "Ctrl+K");
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const onBreakpoint = () => { if (desktop.matches) setMobileOpen(false); };
+    const sections = links.map(({ id }) => document.getElementById(id)).reverse();
     const onScroll = () => {
       setScrolled(window.scrollY > 28);
-      const pos = window.scrollY + window.innerHeight * 0.35;
-      for (let i = ids.length - 1; i >= 0; i--) {
-        const el = document.getElementById(ids[i]);
-        if (el && el.offsetTop <= pos) {
-          setActiveId(ids[i]);
-          return;
-        }
-      }
-      setActiveId("topo");
+      const section = sections.find((el) => el && el.getBoundingClientRect().top <= window.innerHeight * 0.35);
+      setActiveId(section?.id ?? "topo");
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    window.addEventListener("resize", onScroll);
+    desktop.addEventListener("change", onBreakpoint);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      desktop.removeEventListener("change", onBreakpoint);
+    };
+  }, [setMobileOpen]);
+
+  function followSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const section = document.getElementById(id);
+    if (!section) return;
+    event.preventDefault();
+    if (mobileOpen) flushSync(() => setMobileOpen(false));
+    if (location.hash !== `#${id}`) history.pushState(null, "", `#${id}`);
+    section.tabIndex = -1;
+    section.focus({ preventScroll: true });
+    const scroll = Lenis.get(document.documentElement);
+    if (scroll) {
+      scroll.scrollTo(section, { duration: 0.9, easing: easeInOut });
+    } else {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      section.scrollIntoView({ behavior: reduced ? "instant" : "smooth" });
+    }
+  }
 
   return (
     <>
-      {/* Floating Glass Dock Header */}
-      <header className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4">
+      <header className="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-2 sm:top-4 sm:px-4">
         <div
           className={cn(
-            "pointer-events-auto flex w-full max-w-4xl items-center justify-between gap-2 rounded-full border px-3 py-2 backdrop-blur-2xl transition-[background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:w-auto md:gap-3 md:px-3.5",
+            "pointer-events-auto flex w-full max-w-4xl items-center justify-between gap-1 rounded-full border px-2 py-1 backdrop-blur-2xl transition-[background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:w-auto lg:gap-3 lg:px-3.5",
             scrolled
               ? "border-white/18 bg-obsidian/84 shadow-[0_18px_50px_rgba(0,0,0,0.75)]"
               : "border-white/12 bg-carbon/72 shadow-[0_12px_36px_rgba(0,0,0,0.55)]"
           )}
         >
-          {/* Brand Wordmark inside the Dock */}
           <a
             href="#topo"
-            className="flex shrink-0 items-center gap-2 rounded-full px-3 py-1 font-display text-base font-bold tracking-[-0.03em] text-aluminum transition-opacity duration-200 hover:opacity-85 sm:text-lg"
+            onClick={(event) => followSection(event, "topo")}
+            aria-current={activeId === "topo" ? "location" : undefined}
+            className="flex min-h-11 shrink-0 items-center gap-2 rounded-full px-1.5 font-display text-base font-bold tracking-[-0.03em] text-aluminum transition-opacity duration-200 hover:opacity-85 sm:px-3 sm:text-lg"
           >
             <span>{PROFILE.name}</span>
             <span className="h-1.5 w-1.5 rounded-full bg-copper" />
           </a>
 
-          <div
-            aria-hidden="true"
-            className="hidden h-5 w-[1px] bg-white/12 md:block"
-          />
-
-          {/* Desktop Navigation Pills with Sliding Active Highlight */}
-          <nav
-            aria-label="Navegação principal"
-            className="hidden items-center gap-1 md:flex"
-          >
+          <div aria-hidden="true" className="hidden h-5 w-px bg-white/12 lg:block" />
+          <nav aria-label={navTitle} className="hidden items-center gap-1 lg:flex">
             {links.map((item) => {
               const isActive = activeId === item.id;
               return (
                 <a
                   key={item.id}
-                  href={item.href}
+                  href={`#${item.id}`}
+                  onClick={(event) => followSection(event, item.id)}
+                  aria-current={isActive ? "location" : undefined}
                   className={cn(
-                    "type-sm relative rounded-full px-3.5 py-1.5 font-medium transition-colors duration-200",
-                    isActive
-                      ? "text-copper-fg font-semibold"
-                      : "text-aluminum/75 hover:text-aluminum"
+                    "type-sm relative inline-flex min-h-11 items-center rounded-full px-3.5 font-medium transition-colors duration-200",
+                    isActive ? "font-semibold text-copper-fg" : "text-aluminum/75 hover:text-aluminum"
                   )}
                 >
                   {isActive && (
                     <motion.span
                       layoutId="floatingDockPill"
-                      transition={{
-                        type: "spring",
-                        stiffness: 420,
-                        damping: 32,
-                      }}
+                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
                       className="absolute inset-0 rounded-full bg-copper"
                     />
                   )}
-                  <span className="relative z-10">{item.label}</span>
+                  <span className="relative z-10">{item.label[lang]}</span>
                 </a>
               );
             })}
           </nav>
+          <div aria-hidden="true" className="hidden h-5 w-px bg-white/12 lg:block" />
 
-          <div
-            aria-hidden="true"
-            className="hidden h-5 w-[1px] bg-white/12 md:block"
-          />
-
-          {/* Right Dock Actions */}
-          <div className="flex items-center gap-2">
-            {/* Compact Connected PT/EN Switch */}
+          <div className="flex items-center gap-1 sm:gap-2">
             <div
-              role="radiogroup"
-              aria-label="Selecionar idioma"
+              role="group"
+              aria-label={lang === "pt" ? "Selecionar idioma" : "Select language"}
               className="inline-flex rounded-full border border-white/12 bg-obsidian/80 p-0.5"
             >
-              {(["pt", "en"] as const).map((code) => {
-                const active = lang === code;
-                return (
-                  <button
-                    key={code}
-                    role="radio"
-                    aria-checked={active}
-                    type="button"
-                    onClick={() => onChangeLang(code)}
-                    className={cn(
-                      "type-sm rounded-full px-2.5 py-1 font-semibold uppercase transition-[background-color,color] duration-200",
-                      active
-                        ? "bg-white/15 text-aluminum"
-                        : "text-ash hover:text-aluminum"
-                    )}
-                  >
-                    {code}
-                  </button>
-                );
-              })}
+              {(["pt", "en"] as const).map((code) => (
+                <button
+                  key={code}
+                  lang={code}
+                  aria-label={code === "pt" ? "Português" : "English"}
+                  aria-pressed={lang === code}
+                  type="button"
+                  onClick={() => onChangeLang(code)}
+                  className={cn(
+                    "type-sm h-11 min-w-11 rounded-full px-2 font-semibold uppercase transition-[background-color,color] duration-200",
+                    lang === code ? "bg-white/15 text-aluminum" : "text-ash hover:text-aluminum"
+                  )}
+                >
+                  {code}
+                </button>
+              ))}
             </div>
-
-            {/* Ctrl K Trigger */}
             <button
               type="button"
               onClick={onOpenCommand}
-              aria-label={UI_COPY.nav.quickNav[lang]}
-              className="type-sm hidden items-center gap-1.5 rounded-full border border-white/12 bg-obsidian/75 px-3 py-1.5 font-medium text-aluminum/85 transition-[border-color,color] duration-200 hover:border-copper hover:text-copper md:inline-flex"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+K Meta+K"
+              aria-label={commandTitle}
+              title={`${commandTitle} (${shortcut})`}
+              className="type-sm hidden min-h-11 items-center gap-1.5 rounded-full border border-white/12 bg-obsidian/75 px-3 font-medium text-aluminum/85 transition-colors hover:border-copper hover:text-copper lg:inline-flex"
             >
-              <Command className="h-3.5 w-3.5 text-copper" />
-              <span>K</span>
+              <kbd>{shortcut}</kbd>
             </button>
-
-            {/* Mobile Sheet Toggle */}
             <button
               type="button"
-              onClick={() => setMobileOpen((prev) => !prev)}
-              aria-label={mobileOpen ? "Fechar menu" : "Abrir menu"}
+              onClick={() => setMobileOpen(true)}
+              aria-label={lang === "pt" ? "Abrir menu" : "Open menu"}
+              aria-haspopup="dialog"
               aria-expanded={mobileOpen}
-              className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-full border transition-[background-color,border-color,color] duration-200 md:hidden",
-                mobileOpen
-                  ? "border-copper bg-copper text-copper-fg"
-                  : "border-white/15 bg-obsidian/80 text-aluminum"
-              )}
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-obsidian/80 text-aluminum lg:hidden"
             >
-              {mobileOpen ? (
-                <X className="h-4 w-4" />
-              ) : (
-                <Layers className="h-4 w-4" />
-              )}
+              <Menu className="h-5 w-5" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile Compact Bottom Glass Sheet */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
+      {mobileOpen && (
+        <Modal
+          label={navTitle}
+          onClose={() => setMobileOpen(false)}
+          className="fixed inset-x-0 top-auto bottom-[max(1rem,env(safe-area-inset-bottom))] mx-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-3xl border border-white/15 bg-carbon p-4 text-aluminum shadow-2xl"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="font-display font-semibold">Menu</h2>
+            <button
+              type="button"
               onClick={() => setMobileOpen(false)}
-              className="fixed inset-0 z-40 bg-black/35 md:hidden"
-            />
-            <motion.nav
-              aria-label="Menu mobile"
-              initial={{ opacity: 0, y: 24, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 20, scale: 0.97 }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="fixed inset-x-4 bottom-4 z-50 rounded-3xl border border-white/15 bg-obsidian/88 p-4 shadow-2xl backdrop-blur-2xl md:hidden"
+              aria-label={lang === "pt" ? "Fechar menu" : "Close menu"}
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15"
             >
-              <div className="grid grid-cols-2 gap-2">
-                {links.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeId === item.id;
-                  return (
-                    <a
-                      key={item.id}
-                      href={item.href}
-                      onClick={() => setMobileOpen(false)}
-                      className={cn(
-                        "type-sm flex items-center gap-2.5 rounded-2xl border px-3.5 py-3 font-medium transition-colors duration-200",
-                        isActive
-                          ? "border-copper/60 bg-copper/15 text-copper"
-                          : "border-white/10 bg-white/[0.04] text-aluminum hover:border-copper/40"
-                      )}
-                    >
-                      <Icon className="h-4 w-4 shrink-0 text-copper" />
-                      <span>{item.label}</span>
-                    </a>
-                  );
-                })}
-              </div>
-            </motion.nav>
-          </>
-        )}
-      </AnimatePresence>
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <nav aria-label={navTitle} className="grid grid-cols-2 gap-2">
+            {links.map(({ id, label, icon: Icon }) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                onClick={(event) => followSection(event, id)}
+                aria-current={activeId === id ? "location" : undefined}
+                className={cn(
+                  "type-sm flex min-h-11 items-center gap-2 rounded-2xl border px-3.5 py-2 font-medium transition-colors",
+                  activeId === id ? "border-copper/60 bg-copper/15 text-aluminum" : "border-white/10 bg-white/[0.04] text-aluminum hover:border-copper/40"
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{label[lang]}</span>
+              </a>
+            ))}
+          </nav>
+        </Modal>
+      )}
     </>
   );
 }
